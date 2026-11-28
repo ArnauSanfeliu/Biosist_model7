@@ -423,16 +423,6 @@ def comparaison_7(path='12918_2010_719_MOESM3_ESM.XLS',
     plt.show()
 
 
-# def comparaison_8():
-#     n = pd.read_whatever()
-#     plt.figure()
-#     for i in :
-
-#         data = solve()
-#         plt.subplot(n,1,i)
-#         plt.plot()
-
-
 def phi_bif(spec=CESC, t_final=600):
     phis = [0.5, 0.8, 1.5]
     fig = plt.figure(layout='constrained', figsize=(12,5))
@@ -654,7 +644,7 @@ def ab_maps(spec=CESCH, t_final=600, prominence=0.05, margin=60, min_peaks=2,
     fig.colorbar(pcA, ax=axA, label='Years with relapses L')
     axA.set_title('Duration of the relapsing phase')
 
-    pcB = axB.pcolormesh(A, B, share, shading='nearest', cmap='magma', vmin=0, vmax=1)
+    pcB = axB.pcolormesh(A, B, share, shading='nearest', cmap='coolwarm', vmin=0, vmax=1)
     fig.colorbar(pcB, ax=axB, label=f'$D_{{PIRA}}/D$ at {t_share / 12:g} years')
     axB.set_title('Share of disability due to background damage (PIRA)')
     if pira_ref is not None:
@@ -740,7 +730,7 @@ def stackplot_RAW_PIRA(spec=CESCH, t_final=600, prominence=0.05):
     plt.tight_layout(); plt.show()
 
 
-def relapse_timing(spec=CESC, phis=np.linspace(0.5, 1.5, 11), Tas=np.linspace(200, 800, 7),
+def relapse_timing_combined(spec=CESC, phis=np.linspace(0.5, 1.5, 11), Tas=np.linspace(200, 800, 7),
                    t_final=1200, prominence=0.05, margin=60, min_peaks=2):
     """Simulated last relapse t_last against the analytical crossing time
     t_H = Ta ln(phi0/phi_H), for a grid of (phi0, Ta).
@@ -792,6 +782,186 @@ def relapse_timing(spec=CESC, phis=np.linspace(0.5, 1.5, 11), Tas=np.linspace(20
     plt.tight_layout(); plt.show()
 
 
+def relapse_timing(spec=CESC, Tas=np.linspace(200, 1200, 50), phis=np.linspace(0.5, 1.5, 50),
+                   t_final=1200, prominence=0.05, margin=60, min_peaks=2):
+    """When relapses stop, simulation vs theory, varying one parameter at a time.
+
+    A: Ta varies, phi0 fixed at spec's value.     B: phi0 varies, Ta fixed at spec's value.
+    Line: analytical crossing time t_H = Ta ln(phi0/phi_H).
+    Points: simulated last relapse t_last. Gap between them = delay after the Hopf crossing.
+    Up-triangles: still relapsing at t_final - margin (RRMS, censored).
+    Grey band: phi0 <= phi_H, no sustained relapses (PPMS).
+    """
+    p = spec.params
+    phi_H = p['delta'] * (1 + p['eta']) / (1 - p['eta'])
+    C_SIM = '#d95f02'
+
+    def last_relapse(s):
+        """(t_last en anys, encara hi ha brots al final?), o None si és PPMS."""
+        d = solve(s, t_final=t_final)
+        t, I = np.array(d['t']), np.array(d['I'])
+        peaks, _ = find_peaks(I, prominence=prominence)
+        if len(peaks) < min_peaks or s.params['phi'] <= phi_H:   # els pics esmorteïts inicials no compten
+            return None
+        return t[peaks[-1]] / 12, t[peaks[-1]] >= t_final - margin
+
+    def points(ax, xs, res):
+        """Cercles si els brots s'aturen, triangles si continuen fins al final (RRMS)."""
+        stop = [(x, r[0]) for x, r in zip(xs, res) if r is not None and not r[1]]
+        cens = [(x, r[0]) for x, r in zip(xs, res) if r is not None and r[1]]
+        if stop:
+            ax.plot(*zip(*stop), 'o', color=C_SIM, label='Last relapse (simulated)')
+        if cens:
+            ax.plot(*zip(*cens), '^', color=C_SIM, mec='k', label='Still relapsing (RRMS)')
+            ax.axhline((t_final - margin) / 12, ls='--', c='gray', lw=1, label='End of observation')
+        return np.array(stop).reshape(-1, 2).T                 # només els que s'aturen, per al fit
+
+    def trend(ax, x, y, X, f, label):
+        """Recta per mínims quadrats de y contra X = f(x); dibuixada contra x, amb R²."""
+        m, c = np.polyfit(f(x), y, 1)
+        r2 = 1 - np.sum((y - (m * f(x) + c))**2) / np.sum((y - y.mean())**2)
+        ax.plot(X, m * f(X) + c, '--', color=C_SIM, lw=1.5,
+                label=label.format(m=m, c=c) + f'  ($R^2$ = {r2:.3f})')
+
+    fig, (axA, axB) = plt.subplots(1, 2, figsize=(14, 5.5), layout='constrained')
+
+    # ---------- A: varia Ta, phi0 fix ----------
+    res = [last_relapse(spec.with_params(Ta=Ta)) for Ta in DotBar(Tas, desc='Ta')]
+    axA.plot(Tas, Tas * np.log(p['phi'] / phi_H) / 12, 'k-', lw=1, label='$t_H$ (theory)')
+    x, y = points(axA, Tas, res)
+    trend(axA, x, y, np.linspace(x.min(), x.max(), 200), lambda T: T, 'Fit: {m:.4f}$\\,T_a$ + {c:.1f}')       # lineal
+    axA.set_xlabel('$T_a$ (months)')
+    axA.set_title(rf'Varying $T_a$  ($\varphi_0$ = {p["phi"]:g})')
+
+    # ---------- B: varia phi0, Ta fix ----------
+    res = [last_relapse(spec.with_params(phi=phi)) for phi in DotBar(phis, desc='phi')]
+    phi_line = np.linspace(phi_H, phis.max(), 200)
+    axB.plot(phi_line, p['Ta'] * np.log(phi_line / phi_H) / 12, 'k-', lw=1, label='$t_H$ (theory)')
+    x, y = points(axB, phis, res)
+    trend(axB, x, y, np.linspace(x.min(), x.max(), 200), lambda f: np.log(f / phi_H),                  # logarítmic
+          'Fit: {m:.1f}$\\,\\ln(\\varphi_0/\\varphi_H)$ + {c:.1f}')
+    if phis.min() < phi_H:                                 # sense brots sostinguts
+        axB.axvspan(phis.min(), phi_H, color='gray', alpha=0.2, label=r'PPMS ($\varphi_0 \leq \varphi_H$)')
+    axB.set_xlabel(r'$\varphi_0$')
+    axB.set_title(rf'Varying $\varphi_0$  ($T_a$ = {p["Ta"]:g} months)')
+
+    # ---------- format comú ----------
+    for ax, letter in ((axA, 'A'), (axB, 'B')):
+        ax.set_ylim(bottom=0)
+        ax.set_ylabel('Time (years)')
+        ax.grid(ls=':', color='gray')
+        ax.legend(loc='upper left', fontsize=8)
+        ax.text(0.97, 0.05, letter, transform=ax.transAxes, ha='right', va='bottom', fontsize=16)
+    fig.suptitle('When relapses stop: simulation vs theory')
+    plt.show()
+
+
+def relapse_timing_grid(spec=CESC, phis=np.linspace(0.5, 1.5, 11), Tas=np.linspace(200, 800, 7),
+                        t_final=1200, prominence=0.05, margin=60, min_peaks=2):
+    """Simulated last relapse t_last against the crossing time t_H = Ta ln(phi0/phi_H),
+    for a grid of (phi0, Ta).
+
+    Lines join runs with the same Ta (coloured by Ta); points are coloured by phi0.
+    Height above the diagonal = delay after the Hopf crossing.
+    Up-triangles: still relapsing at t_final - margin (RRMS, censored).
+    Runs with phi0 <= phi_H or fewer than min_peaks peaks (PPMS) are counted, not plotted.
+    """
+    p = spec.params
+    phi_H = p['delta'] * (1 + p['eta']) / (1 - p['eta'])
+
+    # ---------- simulacions: t_H analític i t_last simulat per a cada (phi0, Ta) ----------
+    rows = []                                              # (phi0, Ta, t_H, t_last, rrms)
+    n_ppms = 0
+    for phi in DotBar(phis, desc='phi'):
+        for Ta in Tas:
+            d = solve(spec.with_params(phi=phi, Ta=Ta), t_final=t_final)
+            t, I = np.array(d['t']), np.array(d['I'])
+            peaks, _ = find_peaks(I, prominence=prominence)
+            if len(peaks) < min_peaks or phi <= phi_H:     # sense brots sostinguts: PPMS
+                n_ppms += 1
+                continue
+            t_last = t[peaks[-1]]
+            rows.append((phi, Ta, Ta * np.log(phi / phi_H) / 12, t_last / 12, t_last >= t_final - margin))
+    phi_, Ta_, tH, tl, rrms = (np.array(c) for c in zip(*rows))
+    rrms = rrms.astype(bool)
+
+    fig, ax = plt.subplots(figsize=(9, 7), layout='constrained')
+
+    # ---------- línies de Ta constant, colorejades per Ta ----------
+    cmap_Ta = plt.get_cmap('viridis')
+    norm_Ta = plt.Normalize(Tas.min(), Tas.max())
+    for Ta in np.unique(Ta_):
+        k = Ta_ == Ta
+        ax.plot(tH[k], tl[k], '-', color=cmap_Ta(norm_Ta(Ta)), lw=1.5, zorder=1,
+                label=f'$T_a$ = {Ta:g} months')
+
+    # ---------- punts, colorejats per phi0 ----------
+    norm_phi = plt.Normalize(phi_.min(), phi_.max())
+    sc = ax.scatter(tH[~rrms], tl[~rrms], c=phi_[~rrms], cmap='plasma', norm=norm_phi,
+                    marker='o', s=45, edgecolors='k', lw=0.4, zorder=2)
+    if rrms.any():
+        ax.scatter(tH[rrms], tl[rrms], c=phi_[rrms], cmap='plasma', norm=norm_phi,
+                   marker='^', s=60, edgecolors='k', lw=0.5, zorder=2, label='RRMS (still relapsing)')
+        ax.axhline((t_final - margin) / 12, ls='--', c='gray', lw=1, label='End of observation')
+
+    # ---------- línia de tendència: t_last = m t_H + c (només els que s'aturen) ----------
+    m, c = np.polyfit(tH[~rrms], tl[~rrms], 1)
+    r2 = 1 - np.sum((tl[~rrms] - (m * tH[~rrms] + c))**2) / np.sum((tl[~rrms] - tl[~rrms].mean())**2)
+    xs = np.linspace(tH.min(), tH.max(), 100)
+    ax.plot(xs, m * xs + c, '--', color='#d95f02', lw=2, zorder=3,
+            label=rf'Fit: {m:.2f}$\,t_H$ + {c:.1f}  ($R^2$ = {r2:.3f})')
+
+    lim = max(tH.max(), tl.max()) * 1.05
+    ax.plot([0, lim], [0, lim], 'k-', lw=1, label=r'$t_{last} = t_H$')
+    ax.set_xlim(0, lim); ax.set_ylim(0, lim)
+    ax.set_xlabel(r'$t_H = T_a \ln(\varphi_0/\varphi_H)$  (years)')
+    ax.set_ylabel(r'Last relapse $t_{last}$  (years)')
+    ax.set_title(f'When relapses stop: simulation vs theory  ({n_ppms} PPMS runs not shown)')
+    ax.grid(ls=':', color='gray')
+    ax.legend(loc='upper left', fontsize=8)
+    fig.colorbar(sc, ax=ax, label=r'$\varphi_0$')
+    plt.show()
+
+
+def sig(c_vals=(0.2, 1, 5)):
+    D = np.linspace(0, 1, 500)
+
+    fig, ax = plt.subplots(figsize=(6.5, 5))
+    for c in c_vals:
+        ax.plot(D, 0.9 * (1 - D)**c, lw=1.5, label=f'c = {c}')
+
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.set_xlabel('D')
+    ax.set_ylabel('r')
+    ax.grid(True, color='gray', ls=':', lw=0.8)
+    ax.legend(loc='upper right')
+    fig.tight_layout()
+    plt.show()
+
+
+def both_transient(spec=CESC, t_final=480):
+    """M of the paper's model and G = M(1 - D) of the extended model over t_final months.
+    The shared parameters (r, phi, eta, delta) are taken from spec, so both models match."""
+    p = spec.params
+    paper = PAPER.with_params(r=p['r'], phi=p['phi'], eta=p['eta'], delta=p['delta'])
+
+    dP = solve(paper, t_final=t_final)
+    dE = solve(spec, t_final=t_final)
+    tP, tE = np.array(dP['t']) / 12, np.array(dE['t']) / 12    # mesos -> anys
+    G = np.array(dE['M']) * (1 - np.array(dE['D']))
+
+    plt.figure(figsize=(11, 5))
+    plt.plot(tP, dP['M'], label='M (paper model)')
+    plt.plot(tE, G, label='G = M(1 − D) (extended model)')
+    plt.xlim(0, t_final / 12); plt.ylim(0, 1.05)
+    plt.xlabel('Time (years)'); plt.ylabel('Myelin fraction')
+    plt.title(rf'Paper vs extended model  ($r$ = {p["r"]:g}, $\varphi_0$ = {p["phi"]:g}, '
+              rf'$\eta$ = {p["eta"]:g}, $\delta$ = {p["delta"]:g})')
+    plt.grid(ls=':', color='gray')
+    plt.legend(loc='upper right')
+    plt.tight_layout(); plt.show()
+
 def main():
 #------------------------------ PAPER --------------------------------
     # figure2()
@@ -804,13 +974,17 @@ def main():
     # transient(CESC.with_params(a=0.01,b=0.01))
     # single_trans_default(CESCH.with_params(a=0, b=0.05), prominence=0.05)
     # comparaison_7()
-    # stackplot_RAW_PIRA(CESCH.with_params(phi=0.7))
+    stackplot_RAW_PIRA(CESCH.with_params(phi=1.5))
     # ab_scatter()
     # phi_bif()
-    # relapse_timing()
-    ab_maps(n=50)
+    # relapse_timing_grid()
+    # relapse_timing_combined()
+    # ab_maps(n=50)
+    # both_transient()
     # single_trans_default(CESC.with_params(phi=3), input='OD')
     # plt.show()
+
+    # sig()
 
 
 
