@@ -500,9 +500,9 @@ def transient(spec=CESC, phis=(0.2, 0.45, 0.7), debug=False):
             data = solve(spec.with_params(phi=phi), t_final=600)
 
 
-        t = data.get('t')
+        t = np.array(data.get('t'))                      # CHANGED: array, to index it with peaks
         M = data.get('M')
-        I = data.get('I')
+        I = np.array(data.get('I'))                      # CHANGED
         D = data.get('D')
         G = np.array(M)*(1-np.array(D))
         B = 1 - np.array(G) - np.array(D)
@@ -515,16 +515,20 @@ def transient(spec=CESC, phis=(0.2, 0.45, 0.7), debug=False):
         # plt.plot(t, B, label='[B]', color="#C27430")
         # plt.plot(t, D, label='[D]', color="#A71717")
         plt.plot(t, I, label='[I]', color="#A717A2")
-        plt.axvline(t_last, ls=':')
+        plt.plot(t[peaks], I[peaks], 'o', color='k', ms=4, label='Detected peaks')   # NEW
+        if len(peaks):                                                                 # CHANGED
+            plt.axvline(t_last, ls=':')
+        plt.text(0.97, 0.95, f'Peaks: {len(peaks)}', transform=plt.gca().transAxes,   # NEW
+                 ha='right', va='top', fontsize=11,
+                 bbox=dict(boxstyle='round', fc='white', ec='gray'))
 
-        plt.title('G,B,D,I fractions through time')
+        plt.title(f'G,B,D,I fractions through time  (φ = {phi:g})')                  # CHANGED
         plt.xlabel('Time (months)')
         plt.ylabel('[G],[B],[D],[I]')
-        plt.legend()
+        plt.legend(loc='upper left')                                                   # CHANGED
 
     plt.tight_layout()
     plt.show()
-
 
 def single_trans_default(spec=CESCH, input = 'I', t_final=600, prominence=0.05):
 
@@ -971,18 +975,18 @@ def main():
     # figure7()
 
 #------------------------------  CESC  --------------------------------
-    # transient(CESC.with_params(a=0.01,b=0.01))
+    # transient(phis=(0.82, 0.87, 0.9))
     # single_trans_default(CESCH.with_params(a=0, b=0.05), prominence=0.05)
     # comparaison_7()
-    stackplot_RAW_PIRA(CESCH.with_params(phi=1.5))
+    # stackplot_RAW_PIRA(CESCH.with_params(phi=0.6))
     # ab_scatter()
     # phi_bif()
     # relapse_timing_grid()
     # relapse_timing_combined()
     # ab_maps(n=50)
     # both_transient()
-    # single_trans_default(CESC.with_params(phi=3), input='OD')
-    # plt.show()
+    single_trans_default(CESC.with_params(phi=0.6), input='OD')
+    plt.show()
 
     # sig()
 
