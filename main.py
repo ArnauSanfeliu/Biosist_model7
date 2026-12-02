@@ -530,6 +530,7 @@ def transient(spec=CESC, phis=(0.2, 0.45, 0.7), debug=False):
     plt.tight_layout()
     plt.show()
 
+
 def single_trans_default(spec=CESCH, input = 'I', t_final=600, prominence=0.05):
 
     data = solve(spec, t_final)
